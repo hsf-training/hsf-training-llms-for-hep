@@ -2,11 +2,11 @@
 LLMs can produce incorrect results due to wrong setup or hallucination.
 This chapter will focus on how to detect and measure the mistakes and incorrect code (instructions) produced by the agent.
 
-## Hallucination and Uncertainties
-Many LLMs, especially small models, don't know the information about the high-energy physics domain well, old codes, or algorithms. This forces them to make mistakes and introduce factual incorrectness. This is possible to catch by measuring the uncertainty level.
-For example, semantic entropy, one of the possible uncertainty quantification methods, can be calculated using the algorithm below:
+## Hallucination and uncertainty
+Many LLMs, especially small models, don't know the information about the high-energy physics domain, older codes, or algorithms well. This forces them to make mistakes and introduce factual incorrectness. Such mistakes can be caught by measuring the uncertainty level of the model's output.
+For example, semantic entropy {cite}`kuhn2023semantic`, one of the possible uncertainty quantification methods, can be calculated using the algorithm below:
 
-###### Algorithm: Compute Semantic Entropy
+### Algorithm: compute semantic entropy
 
 **Inputs:**
 - $x$: Prompt text
@@ -60,18 +60,26 @@ For example, semantic entropy, one of the possible uncertainty quantification me
      $$\text{SE}(x) \leftarrow \text{SE}(x) - P(c_k) \log P(c_k)$$
 3. **Return** $\text{SE}(x)$
 
-```python
-Example
-```
+As a small illustration of Step 4, suppose the sampled generations were grouped into two semantic clusters, and the cluster probabilities estimated in Step 3 are $P(c_1) = 0.8$ and $P(c_2) = 0.2$. These are likelihood-weighted probabilities normalized over all samples, not the fraction of samples that landed in each cluster. The semantic entropy is then:
 
-## Code validation.Tool calling
-One of the popular ways to validate produced code is to use an external tool for that.
-This is a straightforward way as it doesn't require any test preparation and condition specification.
-Static code analysis inspects the code and verifies whether it contains some syntactic mistakes or incorrect type usage.
+$$\text{SE}(x) = -\left(0.8 \ln 0.8 + 0.2 \ln 0.2\right) \approx 0.5004 \text{ nats}$$
+
+(about $0.722$ bits if the logarithm is taken base 2). This example illustrates only the entropy calculation, not the sampling and clustering steps above.
+
+## Code validation: tool calling
+One popular way to validate produced code is to use an external tool for that.
+This is a straightforward approach because it does not require preparing tests or specifying conditions.
+Static code analysis inspects the code and checks for problems such as undefined names, unused imports, or syntax errors.
 
 ```python
-code_produced_by_llm = '......'
-#Validation step:
+code_produced_by_llm = '''
+import numpy as np
+
+# The LLM forgot to define or import this function
+mass = compute_invariant_mass(p1, p2)
+'''
+
+# Validation step:
 import io
 from pyflakes import api, reporter
 
@@ -79,20 +87,30 @@ stdout_buf = io.StringIO()
 stderr_buf = io.StringIO()
 rep = reporter.Reporter(stdout_buf, stderr_buf)
 
-warnings = api.check(code_string, filename="<string>", reporter=rep)
+warnings = api.check(code_produced_by_llm, filename="<string>", reporter=rep)
 
 stdout_output = stdout_buf.getvalue()
 stderr_output = stderr_buf.getvalue()
 ```
 
-In case the developer wants to inspect the structural context and dependencies, then one might use the abstract syntax tree parser.
-
-##  Code validation. LLM as a judge
-Another very popular technique to validate the produced code is to use another LLM.
-In this way, the agentic behavior will assemble actor-critic architecture where the first actor is the LLM that produced the code, which is verified by another LLM.
-This architecture often calls LLM a judge, and it can be much better than other tools as it can provide some insights into the mistakes.
+In case the developer wants to inspect the structural context and dependencies, then one might use the abstract syntax tree parser. For example, the `ast` module can collect the modules that a piece of generated code imports, which helps check whether the code depends only on what the task requires:
 
 ```python
-Example
+import ast
+
+tree = ast.parse(code_produced_by_llm)
+modules = set()
+for node in ast.walk(tree):
+    if isinstance(node, ast.Import):
+        modules.update(alias.name for alias in node.names)
+    elif isinstance(node, ast.ImportFrom) and node.module:
+        modules.add(node.module)
+print(sorted(modules))
 ```
-LLM as a judge can usually intoduce the mistakes, even in the flow that produces correct result, so the work will be affected. One of the way to mitigate such undesirable effect is to use the guardrail or estimate the hallucination rate (uncertainty) and add the logical branch based on this value (if-else statement)
+
+## Code validation: LLM as a judge
+Another popular technique for validating produced code is to use a second LLM, commonly called an LLM-as-a-judge {cite}`zheng2023judging`. The first model produces the code and the second reviews it, forming a producer-verifier loop.
+
+A judge can give more useful feedback than a static tool, but it is not guaranteed to be correct: judges can reject valid code and can show biases such as position, verbosity, and self-enhancement effects {cite}`zheng2023judging`. One way to reduce the impact of wrong judgments is to add a guardrail, for example by estimating the uncertainty or hallucination rate and branching on it with an if-else statement, so that low-confidence cases are handled differently.
+
+A minimal judge prompt states the original task, shows the generated code, lists the review criteria, and asks for a verdict (such as accept, revise, or reject) together with reasons.
