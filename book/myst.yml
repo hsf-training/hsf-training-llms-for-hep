@@ -20,6 +20,7 @@ project:
     - file: 01-introduction.md
     - file: 03-prompt-engineering.md
     - file: output_validation.md
+    - file: 05-testing-guardrails.md
     - file: building-sustainable-software.md
     - title: Toolkit
       children:
