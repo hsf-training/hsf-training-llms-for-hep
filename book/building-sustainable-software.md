@@ -30,20 +30,22 @@ key principles and best practices that can help developers build sustainable sof
 
 *Contributor: Prachi Vats*
 
-When you ask an LLM to write an analysis script, it often produces a single function that reads a file, applies selection cuts, computes physics quantities, and prints or plots the result. That works for a quick prototype, but it is **hard to review, reproduce, and test**.
+If you ask an LLM to write an analysis script in a single prompt, it quickly produces one large function that reads a file, applies selection cuts, computes physics quantities, and prints or plots the result. That works for a quick prototype, but a large codebase generated in a single shot is **difficult to review, reproduce, and test**.
 
-Turning a prototype into maintainable scientific software is not about splitting every line into its own function. It is about choosing **meaningful boundaries**:
+To make AI-assisted scientific code easier to maintain, we use **modularity**: organizing a program into distinct, self-contained pieces (usually functions), where each piece has one clear responsibility. When file reading, physics calculations, and output are mixed together in one function, changing one part risks breaking everything else, and you cannot test the math without running the entire script. At the same time, modularity does **not** mean turning every single line into its own function—it means choosing meaningful boundaries.
 
-1. **Separate scientific logic, data I/O, and orchestration:**
-   - **Data I/O** reads files or formats output.
-   - **Scientific logic** takes in-memory data and `return`s calculated values.
-   - **Orchestration** connects them (e.g., `analyze_run(filepath, min_pt=25.0)`).
-2. **Make assumptions and dependencies explicit:** Pass units, thresholds, and calibration factors as function arguments instead of hardcoding them or using global state. Reviewers can immediately see what the physics depends on.
-3. **Know when *not* to split:** Do not create a separate function for a trivial one-liner used once (like `sum(pts) / len(pts)`) unless it enforces an important invariant (such as guarding against an empty selection) or represents a reusable domain concept.
+Three practical design principles help you turn a prototype into modular, testable code:
 
-### Example: Refactoring While Preserving Behavior
+1. **Separate data I/O, scientific logic, and orchestration:**
+   - **Data I/O** (input/output) handles reading event files from disk or printing and plotting results.
+   - **Scientific logic** performs the physics calculations and selection cuts on in-memory data, returning a result without touching files or printing.
+   - **Orchestration** is the top-level function that connects data I/O and scientific logic in the right order.
+2. **Make assumptions and dependencies explicit:** Pass units, selection cuts (such as a minimum $p_T$ requirement), and calibration factors as function arguments rather than hardcoding them or relying on **global state** (module-level variables defined outside functions and shared or modified across the script, such as a global `MIN_PT = 25.0`). Explicit arguments let reviewers see immediately what a calculation depends on.
+3. **Avoid unnecessary fragmentation:** Do not wrap a trivial one-line operation (like `math.hypot(px, py)` or `sum(selected) / len(selected)`) in its own helper function unless it is reused in multiple places or enforces an important rule.
 
-Suppose an LLM generated this prototype to read particle momenta `(px, py)` in GeV from a text file, select particles with transverse momentum $p_T > 25.0\text{ GeV}$, and print the mean $p_T$:
+### Example: Refactoring While Preserving Scientific Results
+
+Suppose an LLM generated this prototype to read particle momenta `(px, py)` in GeV from `events.txt`, apply a selection cut of $p_T > 25.0\text{ GeV}$, and print the mean $p_T$:
 
 **Before (prototype):**
 ```python
@@ -61,8 +63,8 @@ def analyze_run():
     print(f"Mean pT: {sum(pts) / len(pts):.2f} GeV")
 ```
 
-To refactor this safely with an LLM, give **focused instructions** rather than asking it to "clean up the code":
-> "Refactor `analyze_run` into: (1) a file-reading helper that returns `(px, py)` pairs, (2) a pure function `mean_selected_pt(momenta, min_pt=25.0)` that computes $p_T$ in GeV, applies `pt > min_pt`, and returns the mean (raising `ValueError` if no particles pass), and (3) a thin `analyze_run(filepath, min_pt=25.0)` wrapper. Keep the exact `>` comparison."
+To refactor this safely with an LLM, give **focused instructions** instead of asking it to "clean up the code":
+> "Refactor `analyze_run` into: (1) `load_momenta(filepath)` to read `(px, py)` pairs in GeV, (2) `mean_selected_pt(momenta, min_pt=25.0)` to compute $p_T$, apply the strict `pt > min_pt` cut, and return the mean (raising `ValueError` if no particles pass), and (3) `analyze_run(filepath, min_pt=25.0)` to call both, print the same formatted `Mean pT` line, and return the mean."
 
 **After (refactored):**
 ```python
@@ -80,20 +82,29 @@ def load_momenta(filepath):
 
 def mean_selected_pt(momenta, min_pt=25.0):
     """Return mean pT (GeV) for particles with pT > min_pt."""
-    selected = [
-        pt for px, py in momenta if (pt := math.hypot(px, py)) > min_pt
-    ]
+    selected = []
+    for px, py in momenta:
+        pt = math.hypot(px, py)
+        if pt > min_pt:
+            selected.append(pt)
     if not selected:
         raise ValueError("No particles passed the pT selection.")
     return sum(selected) / len(selected)
 
 
-def analyze_run(filepath, min_pt=25.0):
+def analyze_run(filepath="events.txt", min_pt=25.0):
     momenta = load_momenta(filepath)
-    return mean_selected_pt(momenta, min_pt=min_pt)
+    mean_pt = mean_selected_pt(momenta, min_pt=min_pt)
+    print(f"Mean pT: {mean_pt:.2f} GeV")
+    return mean_pt
 ```
 
-Notice what we **did not** do: we did not split `math.hypot(px, py)` or `sum(selected) / len(selected)` into tiny one-line functions. `mean_selected_pt` is one cohesive scientific step with explicit assumptions (`min_pt=25.0` GeV, strict `>`). For valid inputs it preserves the prototype's scientific result, while the empty-selection `ValueError` is an intentional improvement over the prototype's division-by-zero behavior.
+Each function now has a clear role:
+- `load_momenta()` handles **data I/O** (reading the file).
+- `mean_selected_pt()` handles **scientific logic** and returns a number, making it easy to test with in-memory data.
+- `analyze_run()` handles **orchestration**, printing the exact same formatted output as the prototype while also returning `mean_pt` for reuse.
+
+We intentionally did **not** create separate helper functions for `math.hypot()` or `sum() / len()`, because `mean_selected_pt()` already forms one cohesive scientific step. For valid inputs, this refactor preserves the prototype's scientific result and printed output; for an empty selection, raising `ValueError` is an intentional improvement over the prototype's `ZeroDivisionError`.
 
 #### Verify Behavior & Review the LLM's Output
 Before accepting an LLM refactor, **check it against a hand-calculated expected value** on a small input and inspect the diff for subtle mistakes (such as changing `>` to `>=`, or dropping empty-line handling):
@@ -122,30 +133,38 @@ def count_signal():
 
 1. Identify the hidden assumptions and mixed responsibilities in `count_signal`.
 2. Decide which functions you actually need (and what should **not** be split into its own function).
-3. Prompt an LLM to refactor it, then write an `assert` check that verifies the refactored code matches the prototype's result (`2` signal events).
+3. Prompt an LLM to refactor it so the scientific logic is separate, the orchestration function still prints `"Signal events: 2"`, and an `assert` check verifies the numerical result.
 
 :::{admonition} Solution
 :class: dropdown
 
 **Design choices:**
-- **Explicit assumptions:** The calibration factor (`scale=1.05`) and energy threshold (`threshold=25.0` GeV) should be parameters, not hardcoded.
-- **Boundary:** Separating `apply_calibration` from `count_above_threshold` makes sense if calibration is reused or checked independently. Splitting `len(signal)` into its own function would be over-fragmentation.
+- **Explicit assumptions:** The calibration factor (`scale=1.05`) and minimum energy cut (`min_energy=25.0` GeV) should be parameters, not hardcoded.
+- **Boundary:** Separating `apply_calibration` from `count_above_cut` makes sense if calibration is reused or checked independently, while `count_signal` acts as the orchestration layer that prints the user-facing output. Splitting `len(signal)` into its own function would be over-fragmentation.
 
 ```python
 def apply_calibration(energies, scale=1.05):
     return [e * scale for e in energies]
 
 
-def count_above_threshold(energies, threshold=25.0):
-    return sum(1 for e in energies if e >= threshold)
+def count_above_cut(energies, min_energy=25.0):
+    return sum(1 for e in energies if e >= min_energy)
 
 
-# Verify against the prototype's behavior (18.0, 22.5, 41.0, 15.0, 30.0 -> 2 signal events)
+def count_signal(energies, scale=1.05, min_energy=25.0):
+    calibrated = apply_calibration(energies, scale=scale)
+    n_signal = count_above_cut(calibrated, min_energy=min_energy)
+    print("Signal events:", n_signal)
+    return n_signal
+
+
 raw = [18.0, 22.5, 41.0, 15.0, 30.0]
-assert count_above_threshold(apply_calibration(raw, scale=1.05), threshold=25.0) == 2
+assert count_signal(raw, scale=1.05, min_energy=25.0) == 2
 ```
 :::
 ::::
+
+**Takeaway:** Good modular design is about separating data I/O, scientific logic, and orchestration with explicit assumptions—giving you clean functions that are easy to review, verify, and test.
 
 
 
