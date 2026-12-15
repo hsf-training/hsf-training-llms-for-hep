@@ -32,7 +32,7 @@ key principles and best practices that can help developers build sustainable sof
 
 If you ask an LLM to write an analysis script in a single prompt, it quickly produces one large function that reads a file, applies selection cuts, computes physics quantities, and prints or plots the result. That works for a quick prototype, but a large codebase generated in a single shot is **difficult to review, reproduce, and test**.
 
-To make AI-assisted scientific code easier to maintain, we use **modularity**: organizing a program into distinct, self-contained pieces (usually functions), where each piece has one clear responsibility. When file reading, physics calculations, and output are mixed together in one function, changing one part risks breaking everything else, and you cannot test the math without running the entire script. At the same time, modularity does **not** mean turning every single line into its own function—it means choosing meaningful boundaries.
+To make AI-assisted scientific code easier to maintain, we use **modularity**: organizing a program into distinct, self-contained functions where each one has a clear job. Think of a restaurant where cooking, billing, and delivery are separate roles—the person handling payments does not need to prepare the food. In code, mixing file reading, physics calculations, and output into one function means changing one part risks breaking everything else, and you cannot check the math without running the whole script. At the same time, modularity does **not** mean turning every single line into its own function—it means choosing meaningful boundaries.
 
 Three practical design principles help you turn a prototype into modular, testable code:
 
@@ -40,7 +40,7 @@ Three practical design principles help you turn a prototype into modular, testab
    - **Data I/O** (input/output) handles reading event files from disk or printing and plotting results.
    - **Scientific logic** performs the physics calculations and selection cuts on in-memory data, returning a result without touching files or printing.
    - **Orchestration** is the top-level function that connects data I/O and scientific logic in the right order.
-2. **Make assumptions and dependencies explicit:** Pass units, selection cuts (such as a minimum $p_T$ requirement), and calibration factors as function arguments rather than hardcoding them or relying on **global state** (module-level variables defined outside functions and shared or modified across the script, such as a global `MIN_PT = 25.0`). Explicit arguments let reviewers see immediately what a calculation depends on.
+2. **Make assumptions and dependencies explicit:** Pass units, selection cuts (such as a minimum $p_T$ requirement), and calibration factors as function arguments rather than hardcoding them or relying on **global state** (module-level variables defined outside functions, like a shared price list on a shop wall that any part of the program can read or change). Explicit arguments let reviewers see immediately what a calculation depends on, and let you reuse the same function for different datasets or cuts.
 3. **Avoid unnecessary fragmentation:** Do not wrap a trivial one-line operation (like `math.hypot(px, py)` or `sum(selected) / len(selected)`) in its own helper function unless it is reused in multiple places or enforces an important rule.
 
 ### Example: Refactoring While Preserving Scientific Results
@@ -107,7 +107,7 @@ Each function now has a clear role:
 We intentionally did **not** create separate helper functions for `math.hypot()` or `sum() / len()`, because `mean_selected_pt()` already forms one cohesive scientific step. For valid inputs, this refactor preserves the prototype's scientific result and printed output; for an empty selection, raising `ValueError` is an intentional improvement over the prototype's `ZeroDivisionError`.
 
 #### Verify Behavior & Review the LLM's Output
-Before accepting an LLM refactor, **check it against a hand-calculated expected value** on a small input and inspect the diff for subtle mistakes (such as changing `>` to `>=`, or dropping empty-line handling):
+Just as you would check a bill before handing it to a customer, **check an LLM refactor against a hand-calculated expected value** on a small input and inspect the diff for subtle mistakes (such as changing `>` to `>=`, or dropping empty-line handling):
 
 ```python
 sample_momenta = [(3.0, 4.0), (18.0, 24.0), (24.0, 32.0)]  # pT: 5, 30, 40 GeV
