@@ -9,8 +9,13 @@ This Training Module is under development. [Contact us](https://hepsoftwarefound
 
 :::{admonition} Prerequisites
 :class: tip
-FIXME: list what learners should know or have installed before starting
-this module, e.g. basic familiarity with the shell and with Python.
+Before starting this module, you should be familiar with:
+
+- shell scripting (bash)
+- Python and the [Scikit-HEP](https://scikit-hep.org/) libraries
+- Git
+- containers, which are used for sandboxing
+
 See the [setup instructions](setup.md) to get ready.
 :::
 
@@ -20,7 +25,7 @@ curriculum. Find more lessons in the
 [HSF Training Center](https://hepsoftwarefoundation.org/training/center.html).
 
 The lesson is developed by the community. Found a typo, or want to suggest an improvement? Please
-[open an issue or a pull request](https://github.com/hsf-training/hsf-training-databases-basics) on GitHub.
+[open an issue or a pull request](https://github.com/hsf-training/hsf-training-llms-for-hep) on GitHub.
 :::
 
 ## Table of contents

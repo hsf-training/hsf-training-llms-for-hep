@@ -33,7 +33,7 @@ import vector
 # Assume the LLM will write a function called calculate_invariant_mass in kinematics.py
 from kinematics import calculate_invariant_mass
 
-def test_invariant_mass():
+def test_invariant_mass_back_to_back():
     # Known textbook case: two massless photons moving in opposite directions
     # with E = 10 GeV.
     # The invariant mass should be exactly 20 GeV.
@@ -48,7 +48,21 @@ def test_invariant_mass():
     mass = calculate_invariant_mass(p1, p2)
 
     assert np.isclose(mass, 20.0, rtol=1e-3), f"Expected 20.0, but got {mass}"
+
+def test_invariant_mass_perpendicular():
+    # Same two photons, now moving at 90 degrees to each other.
+    # E_total = 20 GeV and |p_total|^2 = 200 GeV^2,
+    # so the invariant mass is sqrt(400 - 200) = sqrt(200) GeV.
+    p1 = vector.obj(px=10.0, py=0.0, pz=0.0, E=10.0)
+    p2 = vector.obj(px=0.0, py=10.0, pz=0.0, E=10.0)
+
+    mass = calculate_invariant_mass(p1, p2)
+
+    expected = np.sqrt(200.0)
+    assert np.isclose(mass, expected, rtol=1e-3), f"Expected {expected:.3f}, but got {mass:.3f}"
 ```
+
+One test case is often not enough. In the back-to-back case the total momentum is zero, so a function with the wrong sign, $\sqrt{E^2 + |\vec{p}|^2}$ instead of $\sqrt{E^2 - |\vec{p}|^2}$, still returns 20 GeV and passes. The perpendicular case catches this mistake.
 
 :::{admonition} Exercise: Generating and Validating the Code
 :class: tip
@@ -59,7 +73,8 @@ def test_invariant_mass():
 4.  Save the AI output in a file called kinematics.py.
 5.  Run the test in your terminal by executing pytest test_kinematics.py.
 
-Did the AI get the physics right on the first try? :::
+Did the AI get the physics right on the first try?
+:::
 
 ::::{admonition} Solution
 :class: dropdown
@@ -67,7 +82,7 @@ Often, standard LLMs might use naive Euclidean geometry instead of the Minkowski
 
 If the test fails, do not fix the code yourself. Instead, use the test failure as a prompt to create an iterative feedback loop:
 
-"Your code failed this pytest with the error: AssertionError: Expected 20.0, but got 0.0. You likely used standard spatial distance instead of the relativistic invariant mass formula. Please correct the calculation."
+"Your code failed this pytest with the error: AssertionError: Expected 14.142, but got 24.495. You likely added the momentum squared to the energy squared instead of subtracting it. Please correct the calculation."
 ::::
 
 :::{admonition} Key Points
